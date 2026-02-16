@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Colour Persistence Map</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    }
+    canvas { display: block; }
+    .hint {
+      position: fixed;
+      left: 12px;
+      bottom: 10px;
+      color: rgba(255,255,255,0.75);
+      font-size: 12px;
+      line-height: 1.35;
+      user-select: none;
+      pointer-events: none;
+      max-width: 520px;
+    }
+  </style>
+</head>
+<body>
+  <div class="hint">Allow camera access. Press F for fullscreen. Press R to reset memory.</div>
+
+  <script>
+    let cam;
+
+    let gridSize = 40;
+    let cols, rows;
+
+    let blueMap = [];
+    let orangeMap = [];
+
+    let fadeRate = 0.96;
+
+    function setup() {
+      createCanvas(windowWidth, windowHeight);
+      pixelDensity(1);
+
+      cam = createCapture(VIDEO);
+      cam.size(width, height);
+      cam.hide();
+
+      setupGrid();
+    }
+
+    function setupGrid() {
+      cols = floor(width / gridSize);
+      rows = floor(height / gridSize);
+
+      blueMap = [];
+      orangeMap = [];
+
+      for (let y = 0; y < rows; y++) {
+        blueMap[y] = [];
+        orangeMap[y] = [];
+        for (let x = 0; x < cols; x++) {
+          blueMap[y][x] = 0;
+          orangeMap[y][x] = 0;
+        }
+      }
+    }
+
+    function windowResized() {
+      resizeCanvas(windowWidth, windowHeight);
+      // keep camera stream, but reinitialise memory to match new grid
+      setupGrid();
+    }
+
+    function draw() {
+      background(0);
+
+      cam.loadPixels();
+      if (!cam.pixels || cam.pixels.length === 0) return;
+
+      // Analyse live camera into grid cells
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+
+          const startX = x * gridSize;
+          const startY = y * gridSize;
+
+          let blueCount = 0;
+          let orangeCount = 0;
+
+          // sample pixels inside cell (step 4 for speed)
+          for (let j = 0; j < gridSize; j += 4) {
+            for (let i = 0; i < gridSize; i += 4) {
+
+              const px = startX + i;
+              const py = startY + j;
+
+              if (px >= width || py >= height) continue;
+
+              const idx = (px + py * width) * 4;
+
+              const r = cam.pixels[idx];
+              const g = cam.pixels[idx + 1];
+              const b = cam.pixels[idx + 2];
+
+              if (isBlue(r, g, b)) blueCount++;
+              if (isOrange(r, g, b)) orangeCount++;
+            }
+          }
+
+          // Write memory, only if the cell has enough signal
+          if (blueCount > orangeCount && blueCount > 5) {
+            blueMap[y][x] = min(255, blueMap[y][x] + 8);
+          } else if (orangeCount > blueCount && orangeCount > 5) {
+            orangeMap[y][x] = min(255, orangeMap[y][x] + 8);
+          }
+
+          // Fade memory
+          blueMap[y][x] *= fadeRate;
+          orangeMap[y][x] *= fadeRate;
+        }
+      }
+
+      renderPersistence();
+    }
+
+    function renderPersistence() {
+      noStroke();
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+
+          const bVal = constrain(blueMap[y][x], 0, 255);
+          const oVal = constrain(orangeMap[y][x], 0, 255);
+
+          // orange wash
+          fill(oVal, oVal * 0.5, 0, oVal);
+          rect(x * gridSize, y * gridSize, gridSize, gridSize);
+
+          // blue wash
+          fill(0, 0.4 * bVal, bVal, bVal);
+          rect(x * gridSize, y * gridSize, gridSize, gridSize);
+        }
+      }
+    }
+
+    function isBlue(r, g, b) {
+      return (b > r + 20 && b > g + 20);
+    }
+
+    function isOrange(r, g, b) {
+      return (r > g && g > b && r > b + 20);
+    }
+
+    function keyPressed() {
+      if (key === "r" || key === "R") {
+        setupGrid();
+      }
+      if (key === "f" || key === "F") {
+        const el = document.documentElement;
+        if (!document.fullscreenElement) {
+          el.requestFullscreen?.();
+        } else {
+          document.exitFullscreen?.();
+        }
+      }
+    }
+  </script>
+</body>
+</html>
